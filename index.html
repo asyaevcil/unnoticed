@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unnoticed</title>
+<meta name="claude:search" content="Unnoticed is a guided body-mapping prototype. A person first paints the parts of their body they notice on a front and back figure, then the page zooms in part by part, from whole limbs down to hands, fingertips and toes, asking them to attend and paint what they feel. At the end it shows the noticed body, the explored body and the difference between them, like a body scan turned into a drawing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12131c);--ink:light-dark(#1b1f3b,#e9e9f2);--soft:light-dark(#6b6f86,#a3a6ba);--line:light-dark(#e4e4ec,#2a2c3b);--skin:light-dark(#f4f3f7,#1d1f2c);--chip:light-dark(#f0f0f5,#22243a);--noticed:#e4572e;--explored:#2b59c3;--unnoticed:#f0a202}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--explored);outline-offset:2px}
+h1{font-size:44px;line-height:1.05;font-weight:700;margin:0;letter-spacing:-.01em}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#app{display:flex;flex-direction:column;height:100dvh;max-width:1240px;margin:0 auto;padding:12px 16px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:4px 0 8px}
+header b{font-size:18px}
+#phase{color:var(--soft);font-size:14px}
+#stage{position:relative;flex:1;min-height:280px}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;transition:opacity .35s}
+#ring{position:absolute;left:50%;top:50%;width:92px;height:92px;margin:-46px 0 0 -46px;pointer-events:none;opacity:0;transition:opacity .4s}
+#ring.on{opacity:1}
+#panel{padding:10px 0 4px}
+#prompt{font-size:22px;line-height:1.25;font-weight:500;margin:0 0 4px}
+#sub{color:var(--soft);margin:0 0 10px;font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;background:var(--chip);font-size:15px}
+.chip[aria-pressed=true]{background:var(--explored);color:#fff}
+.btn{min-height:46px;padding:0 22px;border-radius:23px;background:var(--ink);color:var(--bg);font-weight:500}
+.btn.ghost{background:var(--chip);color:var(--ink)}
+.btn:disabled{opacity:.35;cursor:default}
+#brush{margin:8px 0 4px}
+#desc{width:100%;max-width:640px;min-height:44px;margin:4px 0;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:16px Figtree,system-ui,sans-serif}
+#desc[hidden]{display:none}
+.sw{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
+.sw i{width:28px;height:28px;border-radius:50%;display:block}
+.sw[aria-pressed=true] i{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ink)}
+.tx{width:44px;height:44px;border-radius:12px;background:var(--chip);display:grid;place-items:center}
+.tx[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tx svg{width:26px;height:26px}
+.sep{width:1px;height:28px;background:var(--line);margin:0 4px}
+.spacer{flex:1}
+</style>
+<div id="app">
+<header><b>Unnoticed</b><span id="phase"></span></header>
+
+<div id="intro">
+<style>
+#intro{flex:1;display:grid;place-content:center;gap:18px;max-width:560px;margin:0 auto;padding:24px 0}
+#intro p{margin:0;font-size:17px}
+#intro ol{margin:0;padding-left:20px;display:grid;gap:6px}
+#intro small{color:var(--soft)}
+</style>
+<h1>Unnoticed</h1>
+<p>A short journey through your body, about ten minutes. Find a quiet moment and sit comfortably.</p>
+<ol>
+<li>Paint the parts of your body you notice right now.</li>
+<li>Follow your attention part by part, from your fingers to your toes, your back, your face.</li>
+<li>See the body you noticed at first beside the body you found.</li>
+</ol>
+<div class="row"><button class="btn" id="start">Begin</button></div>
+<small>Nothing you draw leaves this page unless you copy it. This is a design prototype, not a medical test.</small>
+</div>
+
+<div id="stage" hidden>
+<canvas id="cv"></canvas>
+<svg id="ring" viewBox="0 0 92 92"><circle cx="46" cy="46" r="40" fill="none" stroke="var(--line)" stroke-width="4"/><circle id="arc" cx="46" cy="46" r="40" fill="none" stroke="var(--explored)" stroke-width="4" stroke-linecap="round" transform="rotate(-90 46 46)" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg>
+</div>
+
+<div id="panel" hidden>
+<p id="prompt"></p>
+<p id="sub"></p>
+<div id="tools">
+<div id="chips" class="row" role="group" aria-label="What does it feel like?"></div>
+<div id="brush" class="row" role="group" aria-label="Colour and texture"></div>
+<input id="desc" type="text" maxlength="200" placeholder="Describe it in your own words (optional)" aria-label="Describe it in your own words">
+<div class="row" style="margin-top:8px">
+<button class="btn ghost" id="undo">Undo</button>
+<button class="btn ghost" id="none">Nothing here</button>
+<span class="spacer"></span>
+<button class="btn" id="next">Next</button>
+</div>
+</div>
+</div>
+
+<div id="result" hidden>
+<style>
+#result{flex:1;overflow:auto;padding-bottom:24px}
+#maps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0 0 18px}
+#maps figure{margin:0;text-align:center}
+#maps canvas{width:100%;aspect-ratio:840/920;display:block}
+#maps figcaption b{display:block;font-size:22px}
+#maps figcaption span{color:var(--soft);font-size:14px}
+#list{display:grid;gap:4px;margin:0 0 18px;padding:0;list-style:none}
+#list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+#list li span:nth-child(2){color:var(--soft)}
+#list li span:last-child{text-align:end;font-weight:500}
+
+</style>
+<div id="maps">
+<figure><canvas id="m0" width="840" height="920"></canvas><figcaption><b>Before</b><span>the body you noticed at first</span></figcaption></figure>
+<figure><canvas id="m1" width="840" height="920"></canvas><figcaption><b>After</b><span>the body you found part by part</span></figcaption></figure>
+</div>
+<ul id="list"></ul>
+<div class="row"><button class="btn" id="copy">Copy my results</button><button class="btn ghost" id="dl" hidden>Download</button><button class="btn ghost" id="again">Start again</button><span id="msg" style="color:var(--soft);font-size:14px"></span></div>
+</div>
+</div>
+
+<script>
+{
+const W = 400, H = 900, R = 2; // figure units, layer resolution factor
+
+// ---------- body geometry (all polygons, same winding) ----------
+function capsule(ax, ay, bx, by, r) {
+  const a = Math.atan2(by - ay, bx - ax), pts = [];
+  for (let i = 0; i <= 12; i++) { const t = a - Math.PI / 2 + Math.PI * i / 12; pts.push([bx + r * Math.cos(t), by + r * Math.sin(t)]); }
+  for (let i = 0; i <= 12; i++) { const t = a + Math.PI / 2 + Math.PI * i / 12; pts.push([ax + r * Math.cos(t), ay + r * Math.sin(t)]); }
+  return pts;
+}
+function oval(cx, cy, rx, ry) {
+  const pts = [];
+  for (let i = 0; i < 40; i++) { const t = Math.PI * 2 * i / 40; pts.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]); }
+  return pts;
+}
+function smooth(pts, n) {
+  for (let k = 0; k < n; k++) {
+    const out = [];
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; out.push([.75 * p[0] + .25 * q[0], .75 * p[1] + .25 * q[1]], [.25 * p[0] + .75 * q[0], .25 * p[1] + .75 * q[1]]); });
+    pts = out;
+  }
+  return pts;
+}
+const mirror = s => s.map(([x, y]) => [W - x, y]).reverse();
+function side() { // the figure's limbs on the viewer's left
+  const s = [capsule(136, 170, 112, 320, 17), capsule(112, 320, 100, 452, 14), oval(97, 482, 19, 24),
+    capsule(86, 498, 80, 532, 4.2), capsule(93, 500, 90, 538, 4.2), capsule(100, 500, 100, 535, 4), capsule(107, 497, 110, 525, 3.6),
+    capsule(80, 474, 69, 503, 5), capsule(172, 410, 166, 620, 29), capsule(166, 620, 163, 815, 20)];
+  return s;
+}
+const torso = smooth([[128,158],[150,147],[250,147],[272,158],[264,250],[253,320],[259,365],[263,416],[200,428],[137,416],[141,365],[147,320],[136,250]], 3);
+const core = [oval(200, 82, 40, 50), oval(159, 86, 7, 13), oval(241, 86, 7, 13), capsule(200, 118, 200, 162, 17), torso];
+const toes = x0 => [oval(x0 + 10.5, 856.5, 5.8, 7.6), oval(x0 + 4.5, 858.5, 4.6, 6.4), oval(x0 - 2, 859, 4.3, 6), oval(x0 - 8, 858.5, 4, 5.6), oval(x0 - 13.5, 857, 3.6, 5.2)];
+const front = [...core, ...side(), ...side().map(mirror), oval(160, 838, 23, 14), oval(240, 838, 23, 14), ...toes(160), ...toes(240).map(p => p), ...toes(160).map(mirror)];
+front.splice(front.length - 10, 5); // keep one mirrored set of toes for the left foot
+const back = [...core, ...side(), ...side().map(mirror), oval(161, 834, 18, 15), oval(239, 834, 18, 15)];
+function area(p) { let a = 0; p.forEach((q, i) => { const r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }); return a; }
+function toPath(shapes) {
+  const path = new Path2D();
+  shapes.forEach(s => { const p = area(s) < 0 ? s.slice().reverse() : s; path.moveTo(p[0][0], p[0][1]); p.slice(1).forEach(q => path.lineTo(q[0], q[1])); path.closePath(); });
+  return path;
+}
+const BODY = { front: toPath(front), back: toPath(back) };
+const FACE = (() => { const p = new Path2D();
+  p.moveTo(178, 70); p.quadraticCurveTo(186, 66, 194, 70); p.moveTo(206, 70); p.quadraticCurveTo(214, 66, 222, 70); // brows
+  p.moveTo(180, 79); p.quadraticCurveTo(186, 76, 192, 79); p.moveTo(208, 79); p.quadraticCurveTo(214, 76, 220, 79); // eyes
+  p.moveTo(200, 82); p.lineTo(196, 96); p.quadraticCurveTo(200, 99, 204, 96); // nose
+  p.moveTo(189, 108); p.quadraticCurveTo(200, 104, 211, 108); p.quadraticCurveTo(200, 114, 189, 108); // lips
+  return p; })();
+
+// ---------- layers ----------
+function layer(view) {
+  const c = document.createElement('canvas'); c.width = W * R; c.height = H * R;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.scale(R, R); x.clip(BODY[view]);
+  return { c, x };
+}
+let L;
+function freshLayers() { L = { noticed: { front: layer('front'), back: layer('back') }, steps: [] }; }
+const bodyPx = {};
+['front', 'back'].forEach(v => { const c = document.createElement('canvas'); c.width = W * R; c.height = H * R; const x = c.getContext('2d'); x.scale(R, R); x.fill(BODY[v]); bodyPx[v] = count(x.getImageData(0, 0, W * R, H * R).data); });
+function count(d, min = 24) { let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > min) n++; return n; }
+
+// ---------- steps ----------
+const lim = (side, m) => [
+  { id: side + '_fingers', label: 'the fingers of your ' + side + ' hand', cx: m(95), cy: 520, h: 62 },
+  { id: side + '_hand', label: 'your ' + side + ' hand', cx: m(94), cy: 490, h: 96 },
+  { id: side + '_forearm', label: 'your ' + side + ' forearm', cx: m(106), cy: 386, h: 190 },
+  { id: side + '_upperarm', label: 'your ' + side + ' upper arm', cx: m(124), cy: 245, h: 200 },
+  { id: side + '_shoulder', label: 'your ' + side + ' shoulder', cx: m(140), cy: 168, h: 110 },
+  { id: side + '_thigh', label: 'your ' + side + ' thigh', cx: m(169), cy: 515, h: 260 },
+  { id: side + '_lowerleg', label: 'your ' + side + ' lower leg', cx: m(164), cy: 718, h: 240 },
+  { id: side + '_foot', label: 'your ' + side + ' foot', cx: m(160), cy: 841, h: 82 },
+  { id: side + '_toes', label: 'the toes of your ' + side + ' foot', cx: m(160), cy: 852, h: 40 }];
+const STEPS = [...lim('right', x => x), ...lim('left', x => W - x),
+  { id: 'lowerback', label: 'your lower back', cx: 200, cy: 360, h: 200, view: 'back' },
+  { id: 'upperback', label: 'your upper back and shoulder blades', cx: 200, cy: 225, h: 200, view: 'back' },
+  { id: 'forehead', label: 'your forehead', cx: 200, cy: 58, h: 64 },
+  { id: 'nose', label: 'your nose', cx: 200, cy: 89, h: 46 },
+  { id: 'cheeks', label: 'your cheeks', cx: 200, cy: 95, h: 72 },
+  { id: 'ears', label: 'your ears', cx: 200, cy: 86, h: 110 },
+  { id: 'lips', label: 'your lips', cx: 200, cy: 108, h: 40 },
+  { id: 'jaw', label: 'your jaw', cx: 200, cy: 112, h: 74 },
+  { id: 'neck', label: 'your neck and throat', cx: 200, cy: 140, h: 76 },
+  { id: 'chest', label: 'your chest', cx: 200, cy: 215, h: 180 },
+  { id: 'belly', label: 'your belly', cx: 200, cy: 345, h: 180 }].map(s => ({ view: 'front', ...s }));
+const QUAL = ['warm', 'cool', 'tingling', 'pulsing', 'pressure', 'tension', 'heavy', 'light', 'numb', 'pain'];
+
+// ---------- state ----------
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let mode = 'intro', step = -1, cam = null, tween = null, answers = [], cur = null, canPaint = false, undo = [];
+const COLORS = ['#e4572e', '#f28f3b', '#f0c419', '#3a9d6e', '#2b59c3', '#7b4fbf', '#8a8d99'];
+const TEX = { soft: '<circle cx="13" cy="13" r="10" fill="currentColor" opacity=".35"/><circle cx="13" cy="13" r="5" fill="currentColor" opacity=".6"/>',
+  solid: '<circle cx="13" cy="13" r="10" fill="currentColor"/>',
+  dots: '<g fill="currentColor"><circle cx="7" cy="8" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="19" cy="14" r="2"/><circle cx="10" cy="16" r="2"/><circle cx="16" cy="21" r="2"/><circle cx="6" cy="20" r="1.6"/></g>',
+  lines: '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12 12 4M5 19 19 5M10 22 22 10"/></g>' };
+const SIZES = { S: 8, M: 16, L: 28 };
+let brush = { color: COLORS[0], tex: 'soft', size: 'M' };
+const probe = document.createElement('span'); probe.style.display = 'none'; document.body.append(probe);
+const css = n => { probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color; };
+
+// ---------- drawing ----------
+function size() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); draw(); }
+function placements() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (mode === 'notice') {
+    const s = Math.min(h / 930, w / 2 / 430);
+    return [{ view: 'front', s, ox: w / 4, oy: h / 2, cx: 200, cy: 455 }, { view: 'back', s, ox: 3 * w / 4, oy: h / 2, cx: 200, cy: 455 }];
+  }
+  const c = cam || { cx: 200, cy: 455, h: 930, view: 'front' };
+  let s = h / c.h; if (c.h * .72 * s > w) s = w / (c.h * .72);
+  return [{ view: c.view, s, ox: w / 2, oy: h / 2, cx: c.cx, cy: c.cy }];
+}
+function figure(x, p, layers) {
+  x.save(); x.translate(p.ox, p.oy); x.scale(p.s, p.s); x.translate(-p.cx, -p.cy);
+  x.lineJoin = 'round'; x.lineWidth = 2.4 / p.s; x.strokeStyle = css('--ink'); x.stroke(BODY[p.view]);
+  x.fillStyle = css('--skin'); x.fill(BODY[p.view]); x.fill(BODY[p.view]); x.fill(BODY[p.view]);
+  layers.forEach(l => { x.globalAlpha = .95; x.drawImage(l[p.view].c, 0, 0, W, H); x.globalAlpha = 1; });
+  if (p.view === 'front') { x.lineWidth = 1.6 / p.s; x.strokeStyle = css('--soft'); x.stroke(FACE); }
+  x.restore();
+}
+function draw() {
+  const d = devicePixelRatio || 1; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(d, 0, 0, d, 0, 0);
+  if (mode === 'intro' || mode === 'result') return;
+  const ps = placements(), layers = mode === 'notice' ? [L.noticed] : cur ? [{ [cur.view]: cur.layer }] : [];
+  ps.forEach(p => figure(ctx, p, layers));
+  if (mode === 'notice') { ctx.fillStyle = css('--soft'); ctx.font = '14px Figtree, sans-serif'; ctx.textAlign = 'center'; ps.forEach(p => ctx.fillText(p.view, p.ox, cv.clientHeight - 6)); }
+}
+
+// ---------- painting ----------
+let last = null, hit = null;
+function toFig(e) {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  for (const p of placements()) {
+    const fx = (x - p.ox) / p.s + p.cx, fy = (y - p.oy) / p.s + p.cy;
+    if (fx >= -20 && fx <= W + 20 && fy >= -20 && fy <= H + 20 && (placements().length === 1 || Math.abs(x - p.ox) < cv.clientWidth / 4)) return { p, x: fx, y: fy };
+  }
+  return null;
+}
+function dab(t, x, y, r) {
+  const c = t.x, col = brush.color;
+  if (brush.tex === 'soft') {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  } else if (brush.tex === 'solid') {
+    c.fillStyle = col + 'cc'; c.beginPath(); c.arc(x, y, r * .7, 0, Math.PI * 2); c.fill();
+  } else if (brush.tex === 'dots') {
+    c.fillStyle = col;
+    for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r; c.beginPath(); c.arc(x + d * Math.cos(a), y + d * Math.sin(a), r * .11, 0, Math.PI * 2); c.fill(); }
+  } else {
+    c.strokeStyle = col + 'dd'; c.lineWidth = r * .1; c.lineCap = 'round';
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r * .8, px = x + d * Math.cos(a), py = y + d * Math.sin(a), l = r * .45;
+    c.beginPath(); c.moveTo(px - l, py + l); c.lineTo(px + l, py - l); c.stroke();
+  }
+}
+function target(view) { return mode === 'notice' ? L.noticed[view] : cur && view === cur.view ? cur.layer : null; }
+cv.addEventListener('pointerdown', e => {
+  if (!canPaint) return;
+  hit = toFig(e); if (!hit) return;
+  cv.setPointerCapture(e.pointerId);
+  const t = target(hit.p.view); if (!t) return;
+  undo.push({ t, img: t.x.getImageData(0, 0, W * R, H * R) }); if (undo.length > 4) undo.shift();
+  last = hit; paintAt(hit); $('undo').disabled = false;
+});
+cv.addEventListener('pointermove', e => {
+  if (!last) return;
+  const h = toFig(e); if (!h || h.p.view !== last.p.view) return;
+  const r = SIZES[brush.size] / h.p.s, dx = h.x - last.x, dy = h.y - last.y, n = Math.ceil(Math.hypot(dx, dy) / (r / 3));
+  for (let i = 1; i <= n; i++) paintAt({ p: h.p, x: last.x + dx * i / n, y: last.y + dy * i / n });
+  last = h;
+});
+['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, () => { last = null; }));
+function paintAt(h) { const t = target(h.p.view); if (!t) return; dab(t, h.x, h.y, SIZES[brush.size] / h.p.s); if (cur) cur.brushes.add(brush.color + ' ' + brush.tex); draw(); }
+function renderBrush() {
+  $('brush').innerHTML = COLORS.map(c => '<button class="sw" aria-label="colour ' + c + '" aria-pressed="' + (brush.color === c) + '" data-c="' + c + '"><i style="background:' + c + '"></i></button>').join('')
+    + '<span class="sep"></span>' + Object.keys(TEX).map(k => '<button class="tx" aria-label="' + k + ' texture" aria-pressed="' + (brush.tex === k) + '" data-t="' + k + '"><svg viewBox="0 0 26 26">' + TEX[k] + '</svg></button>').join('')
+    + '<span class="sep"></span>' + Object.keys(SIZES).map(k => '<button class="tx" aria-label="brush size ' + k + '" aria-pressed="' + (brush.size === k) + '" data-z="' + k + '"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="' + SIZES[k] / 2.6 + '" fill="currentColor"/></svg></button>').join('');
+}
+$('brush').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.c) brush.color = b.dataset.c; if (b.dataset.t) brush.tex = b.dataset.t; if (b.dataset.z) brush.size = b.dataset.z; renderBrush(); };
+$('undo').onclick = () => { const u = undo.pop(); if (u) { u.t.x.putImageData(u.img, 0, 0); draw(); } $('undo').disabled = !undo.length; };
+
+// ---------- flow ----------
+function show(id, on) { $(id).hidden = !on; }
+function setPhase(t) { $('phase').textContent = t; }
+$('start').onclick = () => {
+  freshLayers(); answers = []; undo = [];
+  show('intro', 0); show('result', 0); show('stage', 1); show('panel', 1);
+  mode = 'notice'; cam = null; canPaint = true; size();
+  setPhase('1 of 3 · the noticed body');
+  $('prompt').textContent = 'Which parts of your body are you aware of right now?';
+  $('sub').textContent = 'Paint them on the front and the back. There is no right answer.';
+  show('tools', 1); $('tools').style.visibility = 'visible'; show('chips', 0); show('desc', 0); show('none', 0); $('undo').disabled = true;
+  brush = { color: COLORS[0], tex: 'soft', size: 'M' }; renderBrush(); $('next').textContent = 'Next';
+};
+$('next').onclick = () => { if (mode === 'notice') { mode = 'explore'; step = -1; cam = { cx: 200, cy: 455, h: 930, view: 'front' }; nextStep(); } else { saveStep(); nextStep(); } };
+$('none').onclick = () => { if (cur) { cur.none = true; } $('next').onclick(); };
+
+function nextStep() {
+  step++;
+  if (step >= STEPS.length) return finish();
+  const s = STEPS[step];
+  cur = { id: s.id, label: s.label, view: s.view, qualities: [], brushes: new Set(), none: false, painted: 0, layer: layer(s.view) };
+  L.steps.push(cur);
+  setPhase('2 of 3 · the explored body · ' + (step + 1) + ' of ' + STEPS.length);
+  canPaint = false; undo = []; $('undo').disabled = true;
+  $('tools').style.visibility = 'hidden';
+  $('prompt').textContent = 'Bring your attention to ' + s.label + '.';
+  $('sub').textContent = 'Just notice what is there.';
+  if (cam.view !== s.view) { cv.style.opacity = 0; setTimeout(() => { cam = { ...s }; draw(); cv.style.opacity = 1; }, 350); }
+  else go({ ...s });
+  attend();
+}
+function go(to) {
+  const from = { ...cam }, t0 = performance.now(), dur = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 1100;
+  cancelAnimationFrame(tween);
+  const f = now => {
+    const k = Math.min(1, (now - t0) / dur), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    cam = { view: to.view, cx: from.cx + (to.cx - from.cx) * e, cy: from.cy + (to.cy - from.cy) * e, h: Math.exp(Math.log(from.h) + (Math.log(to.h) - Math.log(from.h)) * e) };
+    draw(); if (k < 1) tween = requestAnimationFrame(f);
+  };
+  tween = requestAnimationFrame(f);
+}
+function attend() {
+  const ring = $('ring'), arc = $('arc'), t0 = performance.now(), dur = 4000;
+  ring.classList.add('on');
+  const f = now => {
+    const k = Math.min(1, (now - t0) / dur); arc.setAttribute('stroke-dashoffset', 251.3 * (1 - k));
+    if (k < 1) requestAnimationFrame(f);
+    else {
+      ring.classList.remove('on'); canPaint = true; $('tools').style.visibility = 'visible'; show('chips', 1); show('desc', 1); show('none', 1); $('desc').value = '';
+      $('sub').textContent = 'Paint where you feel something, and choose what it feels like.';
+      renderChips(); renderBrush();
+    }
+  };
+  requestAnimationFrame(f);
+}
+function renderChips() {
+  $('chips').innerHTML = QUAL.map(q => '<button class="chip" aria-pressed="false" data-q="' + q + '">' + q + '</button>').join('');
+}
+$('chips').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); const q = b.dataset.q; cur.qualities = on ? [...cur.qualities, q] : cur.qualities.filter(x => x !== q); };
+function saveStep() {
+  if (!cur) return;
+  cur.painted = count(cur.layer.x.getImageData(0, 0, W * R, H * R).data); cur.text = $('desc').value.trim();
+  answers.push(cur); cur = null;
+}
+
+// ---------- results ----------
+function unnoticedLayer(view) {
+  const c = document.createElement('canvas'); c.width = W * R; c.height = H * R; const x = c.getContext('2d');
+  x.drawImage(L.explored[view].c, 0, 0);
+  x.globalCompositeOperation = 'destination-out'; x.filter = 'blur(10px)';
+  for (let i = 0; i < 3; i++) x.drawImage(L.noticed[view].c, 0, 0);
+  x.filter = 'none';
+  return { c, x };
+}
+let U, stats;
+function finish() {
+  mode = 'result'; canPaint = false; show('stage', 0); show('panel', 0); show('result', 1); setPhase('3 of 3 · what you found');
+  L.explored = { front: layer('front'), back: layer('back') };
+  L.steps.forEach(st => L.explored[st.view].x.drawImage(st.layer.c, 0, 0, W, H));
+  U = { front: unnoticedLayer('front'), back: unnoticedLayer('back') };
+  const px = lay => ['front', 'back'].reduce((n, v) => n + count(lay[v].x.getImageData(0, 0, W * R, H * R).data), 0);
+  stats = { noticed: px(L.noticed), explored: px(L.explored), unnoticed: px(U) };
+  [[L.noticed, 'm0'], [L.explored, 'm1']].forEach(([lay, id]) => {
+    const c = $(id), x = c.getContext('2d'); x.clearRect(0, 0, 840, 920);
+    [{ view: 'front', s: .98, ox: 210, oy: 460, cx: 200, cy: 455 }, { view: 'back', s: .98, ox: 630, oy: 460, cx: 200, cy: 455 }].forEach(p => figure(x, p, [lay]));
+  });
+  $('list').innerHTML = answers.map(a => '<li><span>' + a.label.replace(/^your |^the /, '') + '</span><span>' + esc(a.none ? 'nothing' : [a.qualities.join(', '), a.text].filter(Boolean).join(' · ') || '—') + '</span><span>' + [...a.brushes].map(b => '<i style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-left:3px;background:' + b.split(' ')[0] + '"></i>').join('') + '</span></li>').join('');
+  $('dl').hidden = false;
+}
+function esc(t) { return String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'); }
+function csv() {
+  const q = t => '"' + String(t).replace(/"/g, '""') + '"';
+  return ['region,qualities,description,colours_and_textures,nothing,painted_px',
+    ...answers.map(a => [a.id, q(a.qualities.join(' ')), q(a.text || ''), q([...a.brushes].join('; ')), a.none ? 1 : 0, a.painted].join(',')),
+    '', 'noticed_px,' + stats.noticed, 'explored_px,' + stats.explored, 'unnoticed_px,' + stats.unnoticed,
+    'date,' + new Date().toLocaleString()].join('\n');
+}
+let dlCap = null;
+const dlp = window.claude?.use?.('downloads');
+if (dlp) dlp.then(d => { dlCap = d; }).catch(() => {});
+$('dl').onclick = async () => {
+  const name = 'unnoticed-results.csv', data = csv();
+  if (dlCap) { try { await dlCap.save({ filename: name, data }); $('msg').textContent = 'Saved.'; } catch { $('msg').textContent = 'The download was not saved. Use Copy instead.'; } return; }
+  if (window.claude) { $('msg').textContent = 'Downloads are not available in this view. Use Copy instead.'; return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = name; document.body.append(a); a.click(); a.remove();
+};
+$('copy').onclick = () => navigator.clipboard.writeText(csv()).then(() => $('msg').textContent = 'Copied. Paste it into a message.', () => $('msg').textContent = 'Copying was blocked here. Take a screenshot instead.');
+$('again').onclick = () => { show('result', 0); show('intro', 1); mode = 'intro'; setPhase(''); };
+
+new ResizeObserver(size).observe($('stage'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+</script>
+</body>
+</html>
